@@ -21,21 +21,35 @@
     const exp = FF.rows('exp', true), sav = FF.rows('sav', true), inc = FF.rows('income', true);
     const E = FF.sum(exp, 'amount'), S = FF.sum(sav, 'amount'), I = FF.sum(inc, 'amount');
     const pp = FF.prevPeriod(); const pE = pp ? FF.sum(FF.inPeriod(FF.rows('exp'), pp), 'amount') : 0, pS = pp ? FF.sum(FF.inPeriod(FF.rows('sav'), pp), 'amount') : 0, pI = pp ? FF.sum(FF.inPeriod(FF.rows('income'), pp), 'amount') : 0;
-    const lead = el('p', 'lead'); lead.append('In ', el('b', '', FF.periodLabel()), ' the family brought in ', el('b', '', money(I)), ', spent ', el('b', '', money(E)), ' and put ', el('b', '', money(S)), ' into savings & deposits.'); m.append(lead);
     if (!FF.connected()) { const b = el('div', 'banner info'); b.append('Not connected to your sheet yet. ', Object.assign(el('button', 'link', 'Open Settings'), { onclick: () => FF.openSettings() }), ' to connect, or try the demo there.'); m.append(b); }
     if (FF.outbox.length) { const b = el('div', 'banner'); b.textContent = FF.outbox.length + (FF.outbox.length === 1 ? ' entry is' : ' entries are') + ' waiting to be sent to the sheet. They go automatically when you are online.'; m.append(b); }
-    const ts = el('div', 'tiles');
-    const d = (cur, prev, good) => { if (!pp) return null; const s = el('span'); if (!prev) { s.textContent = 'Nothing in ' + FF.periodLabel(pp); return s; } const c = change(cur, prev, good); const a = el('span', c.cls, c.pctTxt); s.append(a, ' vs ' + FF.periodLabel(pp) + ' (' + short(prev) + ')'); return s; };
-    ts.append(tile('Income', money(I), { color: kindColor.inc, d: d(I, pI, true), onOpen: () => FF.openList('Income · ' + FF.periodLabel(), inc) }));
-    ts.append(tile('Expenditure', money(E), { color: kindColor.exp, d: d(E, pE, false), onOpen: () => FF.openList('Expenditure · ' + FF.periodLabel(), exp) }));
-    ts.append(tile('Savings & deposits', money(S), { color: kindColor.sav, d: d(S, pS, true), onOpen: () => FF.openList('Savings & deposits · ' + FF.periodLabel(), sav) }));
-    const left = I - E - S; ts.append(tile('Left over', money(left), { color: left >= 0 ? 'var(--ok)' : 'var(--bad)', d: I ? pct((E + S) / I * 100) + ' of income used' : 'Income minus spending and savings', onOpen: () => FF.openList('Everything · ' + FF.periodLabel(), inc.concat(exp, sav)) }));
-    m.append(ts);
-    const c1 = card('Money in and out, month by month', 'Income, expenditure and savings & deposits. Tap a bar for its value, tap again for its entries.'); const h1 = host(); c1.append(h1); m.append(c1);
+    /* One summary card: what's left in hand, where the income went, then the three totals. */
+    const left = I - E - S, label = FF.periodLabel();
+    const hero = el('section', 'hero');
+    const top = el('button', 'hero-top'); top.type = 'button'; top.onclick = () => FF.openList('Everything · ' + label, inc.concat(exp, sav));
+    top.append(el('span', 'hk', (left >= 0 ? 'Left in hand' : 'Spent more than came in') + ' · ' + label), el('span', 'hv ' + (left >= 0 ? 'good' : 'bad'), money(Math.abs(left))));
+    const base = Math.max(I, E + S) || 1, bar = el('span', 'hbar');
+    [[E, kindColor.exp], [S, kindColor.sav], [Math.max(0, left), 'transparent']].forEach(([v, c]) => { if (v > 0) { const p = el('i'); p.style.cssText = 'flex:' + v / base + ';background:' + c; bar.append(p); } });
+    if (!bar.children.length) bar.classList.add('empty');
+    top.append(bar, el('span', 'hn', I ? pct((E + S) / I * 100) + ' of income used' : (E + S ? 'No income recorded for ' + label : 'Nothing recorded for ' + label + ' yet')));
+    hero.append(top);
+    const grid = el('div', 'hgrid');
+    const cell = (k, v, prev, good, color, rows, title) => {
+      const b = el('button', 'hc'); b.type = 'button'; b.style.setProperty('--tc', color); b.onclick = () => FF.openList(title + ' · ' + label, rows);
+      b.append(el('span', 'k', k), el('span', 'v', money(v)));
+      if (pp && prev) { const c = change(v, prev, good); const s = el('span', 'd ' + c.cls, c.pctTxt); s.title = 'vs ' + FF.periodLabel(pp) + ' (' + short(prev) + ')'; b.append(s); }
+      else if (pp) b.append(el('span', 'd', '–'));
+      return b;
+    };
+    grid.append(cell('Income', I, pI, true, kindColor.inc, inc, 'Income'), cell('Spent', E, pE, false, kindColor.exp, exp, 'Expenditure'), cell('Saved', S, pS, true, kindColor.sav, sav, 'Savings & deposits'));
+    hero.append(grid);
+    if (pp) hero.append(el('p', 'hfoot', '▲▼ compared with ' + FF.periodLabel(pp)));
+    m.append(hero);
+    const c1 = card('Month by month', 'Tap a bar for its value, again for its entries.'); const h1 = host(); c1.append(h1); m.append(c1);
     const months = FF.trendMonths(); const allE = FF.rows('exp'), allS = FF.rows('sav'), allI = FF.rows('income');
     const by = (rows) => { const o = {}; rows.forEach((r) => { o[r.ym] = (o[r.ym] || 0) + r.amount; }); return o; };
     const mI = by(allI), mE = by(allE), mS = by(allS);
-    requestAnimationFrame(() => C.bars(h1, { months, series: ['Income', 'Expenditure', 'Savings & deposits'], grouped: true, sel: trendSel(), val: (mm, s) => (s === 'Income' ? mI : s === 'Expenditure' ? mE : mS)[mm] || 0, color: (s) => (s === 'Income' ? kindColor.inc : s === 'Expenditure' ? kindColor.exp : kindColor.sav), onOpen: (mm, s) => FF.openList(s + ' · ' + FF.monLabel(mm), (s === 'Income' ? allI : s === 'Expenditure' ? allE : allS).filter((r) => r.ym === mm)) }));
+    requestAnimationFrame(() => C.bars(h1, { H: innerWidth < 600 ? 170 : 210, months, series: ['Income', 'Expenditure', 'Savings & deposits'], grouped: true, sel: trendSel(), val: (mm, s) => (s === 'Income' ? mI : s === 'Expenditure' ? mE : mS)[mm] || 0, color: (s) => (s === 'Income' ? kindColor.inc : s === 'Expenditure' ? kindColor.exp : kindColor.sav), onOpen: (mm, s) => FF.openList(s + ' · ' + FF.monLabel(mm), (s === 'Income' ? allI : s === 'Expenditure' ? allE : allS).filter((r) => r.ym === mm)) }));
     const c2 = card('Where the money went', FF.periodLabel() + ' · top categories'); const h2 = host(); c2.append(h2); m.append(c2);
     const tot = E || 1; C.hbars(h2, FF.groupSum(exp, (r) => r.category).slice(0, 6).map((g) => ({ label: g.key, value: g.value, note: pct(g.value / tot * 100), color: FF.color('cat', g.key), onOpen: () => FF.openList(g.key + ' · ' + FF.periodLabel(), g.rows) })), 'No expenditure in ' + FF.periodLabel());
     const more = el('button', 'link', 'All categories ›'); more.onclick = () => FF.go('categories'); c2.append(more);
