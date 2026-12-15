@@ -5,14 +5,20 @@ import android.app.Activity
 import android.content.ActivityNotFoundException
 import android.content.Intent
 import android.content.res.Configuration
+import android.net.Uri
 import android.os.Bundle
+import android.provider.MediaStore
 import android.speech.RecognizerIntent
 import android.view.View
 import android.webkit.JavascriptInterface
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import androidx.core.content.FileProvider
+import java.io.File
 import androidx.credentials.CredentialManager
 import androidx.credentials.CustomCredential
 import androidx.credentials.GetCredentialRequest
@@ -35,9 +41,12 @@ class MainActivity : Activity() {
         const val HOME = "https://ilakkiyagpi-sketch.github.io/family-finances/"
         const val ACTION_ADD = "app.familyfinances.ADD"
         private const val SPEECH = 41
+        private const val PHOTO = 42
     }
 
     private lateinit var web: WebView
+    private var fileCb: ValueCallback<Array<Uri>>? = null
+    private var cameraUri: Uri? = null
     private var pageReady = false
     private var pendingAdd = false
     private val scope = MainScope()
@@ -73,6 +82,32 @@ class MainActivity : Activity() {
             override fun onPageFinished(view: WebView, url: String) {
                 pageReady = true
                 if (pendingAdd) { pendingAdd = false; openAdd() }
+            }
+        }
+        // Bill photos: <input type="file"> in the page opens the camera or the gallery.
+        web.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(view: WebView, cb: ValueCallback<Array<Uri>>, params: FileChooserParams): Boolean {
+                fileCb?.onReceiveValue(null)
+                fileCb = cb
+                cameraUri = null
+                val i = if (params.isCaptureEnabled) {
+                    val dir = File(cacheDir, "photos").apply { mkdirs() }
+                    dir.listFiles()?.forEach { it.delete() }
+                    val f = File(dir, "bill-" + System.currentTimeMillis() + ".jpg")
+                    val uri = FileProvider.getUriForFile(this@MainActivity, "$packageName.files", f)
+                    cameraUri = uri
+                    Intent(MediaStore.ACTION_IMAGE_CAPTURE).putExtra(MediaStore.EXTRA_OUTPUT, uri)
+                        .addFlags(Intent.FLAG_GRANT_WRITE_URI_PERMISSION or Intent.FLAG_GRANT_READ_URI_PERMISSION)
+                } else {
+                    Intent(Intent.ACTION_GET_CONTENT).addCategory(Intent.CATEGORY_OPENABLE).setType("image/*")
+                }
+                return try {
+                    @Suppress("DEPRECATION")
+                    startActivityForResult(i, PHOTO); true
+                } catch (_: ActivityNotFoundException) {
+                    fileCb = null; cb.onReceiveValue(null)
+                    Toast.makeText(this@MainActivity, R.string.no_camera, Toast.LENGTH_LONG).show(); true
+                }
             }
         }
 
@@ -148,6 +183,12 @@ class MainActivity : Activity() {
     override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
         @Suppress("DEPRECATION")
         super.onActivityResult(requestCode, resultCode, data)
+        if (requestCode == PHOTO) {
+            val cb = fileCb; fileCb = null
+            val picked: Uri? = if (resultCode != RESULT_OK) null else data?.data ?: cameraUri
+            cb?.onReceiveValue(picked?.let { arrayOf(it) })
+            return
+        }
         if (requestCode != SPEECH) return
         val text = if (resultCode == RESULT_OK) data?.getStringArrayListExtra(RecognizerIntent.EXTRA_RESULTS)?.firstOrNull() ?: "" else ""
         heard(text)

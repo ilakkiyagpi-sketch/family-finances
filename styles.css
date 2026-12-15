@@ -223,3 +223,8 @@ select.sel.inline{width:auto;font-size:13px;padding:6px 26px 6px 10px}
 .gbox:empty{display:none}
 .btn.gbtn{background:#1a73e8;color:#fff}
 .card h3.sub{margin-top:16px;font-size:15px}
+.photo-row{display:grid;grid-template-columns:1fr 1fr;gap:8px;width:100%}
+.photo-row .btn{width:100%;padding-left:8px;padding-right:8px}
+.bill-text{width:100%;font-size:13px;color:var(--muted)}
+.bill-text summary{cursor:pointer;padding:4px 0}
+.bill-text pre{white-space:pre-wrap;max-height:160px;overflow:auto;background:var(--fill);border-radius:10px;padding:8px;margin:4px 0 0;font:12px/1.4 ui-monospace,monospace}

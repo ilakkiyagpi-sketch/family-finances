@@ -47,6 +47,7 @@ android {
 
 dependencies {
     implementation("androidx.work:work-runtime-ktx:2.9.1")
+    implementation("androidx.core:core-ktx:1.13.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     // Sign in with Google through the phone's own account picker
     implementation("androidx.credentials:credentials:1.3.0")

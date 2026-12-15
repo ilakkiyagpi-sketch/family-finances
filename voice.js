@@ -249,7 +249,14 @@
     const ta = el('textarea', 'inp'); ta.rows = 2; ta.placeholder = 'Tap the mic and speak, or type here…';
     const hint = el('div', 'hint'); hint.innerHTML = 'Say it like: <code>vegetables 240 at Reliance by UPI</code> · <code>milk 60 and bread 45 yesterday</code> · <code>Naren paid 1200 EB bill from HDFC</code> · <code>salary 85,000 from Employer</code> · <code>saved 10k in PPF for Paari</code> · <code>borrowed 50,000 from Amma</code>';
     const go = el('button', 'btn sec', 'Fill in from what I said'); go.style.width = '100%';
-    zone.append(mic, ta, go, hint); b.append(zone);
+    const readBox = el('details', 'bill-text'); readBox.hidden = true;
+    const photos = FF.photoRow ? FF.photoRow((d, text) => {
+      st.kind = 'exp'; FF._lastKind = 'exp';
+      const last = st.drafts[st.drafts.length - 1]; if (st.drafts.length && last && !last.amount && !last.item) st.drafts.pop();
+      st.drafts.push(d); paint();
+      readBox.hidden = !text; readBox.replaceChildren(el('summary', '', 'Text read from the bill'), el('pre', '', text.trim()));
+    }) : null;
+    zone.append(mic, ta, go); if (photos) zone.append(photos, readBox); zone.append(hint); b.append(zone);
     const recent = el('div', 'recent'); b.append(recent);
     const list = el('div'); list.style.cssText = 'display:flex;flex-direction:column;gap:10px'; b.append(list);
     const addMore = el('button', 'link', '+ Add another'); addMore.style.alignSelf = 'center'; b.append(addMore);
