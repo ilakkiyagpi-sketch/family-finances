@@ -44,7 +44,7 @@
       FF.LS.set(FF.cfg.demo ? 'demoCache' : 'cache', raw); FF.LS.set('fetchedAt', j.fetchedAt || new Date().toISOString()); if (j.backupTo) FF.LS.set('backupTo', j.backupTo); if (j.driveFolder) FF.LS.set('driveFolder', j.driveFolder);
       const moved = FF.ver !== j.v; FF.ver = j.v; FF._liveOk = true;
       // In the Android app: give the home-screen widget the connection once, then nudge it on every change.
-      if (window.AndroidApp && !FF.cfg.demo) { try { if (FF._toldNative !== FF.cfg.url + FF.cfg.key) { AndroidApp.connection(FF.cfg.url, FF.cfg.key); FF._toldNative = FF.cfg.url + FF.cfg.key; } else if (moved) AndroidApp.changed(); } catch (e) {} }
+      if (window.AndroidApp && !FF.cfg.demo) { try { const cred = FF.cfg.session ? 's:' + FF.cfg.session : FF.cfg.key; if (FF._toldNative !== FF.cfg.url + cred) { AndroidApp.connection(FF.cfg.url, cred); FF._toldNative = FF.cfg.url + cred; } else if (moved) AndroidApp.changed(); } catch (e) {} }
       FF.build(raw); FF.render(); if (!quiet) FF.toast('Up to date');
     } catch (e) { if (!quiet || !FF.D) FF.toast(e.message, 5000); }
     btn.classList.remove('spin'); syncLine();
@@ -87,23 +87,169 @@
     return true;
   };
 
+  /* ---------------- account: Google sign-in ---------------- */
+  const wide = (b) => { b.style.cssText = 'margin-top:8px;width:100%'; return b; };
+  const linkBtn = (text, href) => { const a = el('a', 'btn sec'); a.href = href; a.target = '_blank'; a.rel = 'noopener'; a.textContent = text; a.style.cssText = 'display:block;text-align:center;width:100%;text-decoration:none;margin-top:8px'; return a; };
+  const ago = (t) => { const m = Math.round((Date.now() - t) / 6e4); return m < 2 ? 'just now' : m < 60 ? m + ' min ago' : m < 1440 ? Math.round(m / 60) + ' h ago' : Math.round(m / 1440) === 1 ? '1 day ago' : Math.round(m / 1440) + ' days ago'; };
+
+  const loadGIS = () => new Promise((res, rej) => {
+    if (window.google && google.accounts && google.accounts.id) return res();
+    const s = document.createElement('script'); s.src = 'https://accounts.google.com/gsi/client'; s.async = true;
+    s.onload = () => res(); s.onerror = () => rej(new Error('Could not load Google sign-in. Check the connection.')); document.head.append(s);
+  });
+
+  /** Draws the "Sign in with Google" button: Google's own on the web, the phone's own in the Android app. */
+  FF.googleButton = async (box, clientId) => {
+    box.replaceChildren();
+    if (window.AndroidApp) {
+      if (!AndroidApp.googleSignIn) { box.append(el('p', 'note', 'This version of the Android app can’t sign in with Google yet. Install the latest one from the link in the guide, then come back here.')); return; }
+      const g = wide(el('button', 'btn gbtn', 'Sign in with Google')); g.onclick = () => AndroidApp.googleSignIn(clientId); box.append(g); return;
+    }
+    try {
+      await loadGIS();
+      google.accounts.id.initialize({ client_id: clientId, callback: (r) => FF.signIn(r.credential), ux_mode: 'popup', use_fedcm_for_prompt: true });
+      google.accounts.id.renderButton(box, { theme: 'filled_blue', size: 'large', shape: 'pill', text: 'signin_with', width: Math.min(400, Math.max(220, box.clientWidth || 300)) });
+    } catch (e) { box.append(el('p', 'note', '✗ ' + e.message)); }
+  };
+  FF.nativeGoogle = (token, err) => { if (token) FF.signIn(token); else if (err && err !== 'cancelled') FF.toast('Google sign-in: ' + err, 5000); };
+
+  FF.signIn = async (idToken) => {
+    try {
+      FF.toast('Signing in…', 2000);
+      const j = await FF.api('login', { idToken, device: FF.cfg.device });
+      Object.assign(FF.cfg, { session: j.session, email: j.email, name: j.name, picture: j.picture || '', owner: !!j.owner, key: '', demo: false });
+      const first = String(j.givenName || j.name || '').toLowerCase();
+      const match = FF.uniq(['Naren', 'Ilakkiya'].concat(FF.D ? FF.D.payers.concat(FF.D.earners) : [])).find((p) => first && (p.toLowerCase().startsWith(first) || first.startsWith(p.toLowerCase())));
+      if (match) FF.cfg.me = match;
+      FF.saveCfg(); FF._toldNative = null;
+      FF.toast('✓ Signed in as ' + j.email, 3500);
+      FF.D = null; await FF.refresh(true); await FF.syncOutbox();
+      if (FF._sheetOpen) FF.openSettings();
+    } catch (e) { FF.toast(e.message, 7000); }
+  };
+
+  /** This device lost its sign-in (signed out elsewhere, or removed from the family). */
+  FF.signedOut = (why) => { FF.toast((why || 'Signed out') + ' Open Settings to sign in.', 6000); FF._liveOk = false; syncLine(); };
+
+  const signOutHere = async () => {
+    if (FF.outbox.length && !confirm(FF.outbox.length + ' entries on this phone have not reached the sheet yet and will be lost. Sign out anyway?')) return;
+    try { if (FF.cfg.session) await FF.api('logout'); } catch (e) {}
+    Object.assign(FF.cfg, { session: '', key: '', email: '', name: '', picture: '', owner: false }); FF.saveCfg();
+    ['cache', 'fetchedAt', 'backupTo', 'driveFolder'].forEach((k) => localStorage.removeItem('ff.' + k));
+    FF.outbox = []; FF.saveOutbox(); FF.D = null; FF.ver = null;
+    try { if (window.AndroidApp) AndroidApp.connection('', ''); } catch (e) {}
+    FF.toast('Signed out. This phone no longer holds the family’s figures.', 4000); FF.refresh(true); FF.openSettings();
+  };
+
+  const accountCard = () => {
+    const c = el('div', 'card'); c.append(el('h3', '', 'Your account'));
+    if (FF.cfg.demo) { c.append(el('p', 'note', 'Demo mode: made-up figures, not your sheet. Leave demo mode at the bottom to sign in.')); return c; }
+    if (FF.cfg.session) {
+      const who = el('div', 'who');
+      const av = el('span', 'avatar'); if (FF.cfg.picture) { const i = el('img'); i.src = FF.cfg.picture; i.alt = ''; i.referrerPolicy = 'no-referrer'; av.append(i); } else av.textContent = (FF.cfg.name || FF.cfg.email || '?').trim()[0].toUpperCase();
+      const t = el('div'); t.append(el('div', 'wn', FF.cfg.name || FF.cfg.email), el('div', 'note', FF.cfg.email + (FF.cfg.owner ? ' · owner' : ' · family member')));
+      who.append(av, t); c.append(who);
+      c.append(el('p', 'note', 'Signed in with Google. Everything you add is saved to the family sheet straight away, and any phone signed in to the family sees it within seconds.'));
+      const link = wide(el('button', 'btn sec', '📲 Set up another phone')); link.onclick = shareLink; c.append(link);
+      const out = wide(el('button', 'btn sec', 'Sign out of this phone')); out.onclick = signOutHere; c.append(out);
+      return c;
+    }
+    // not signed in
+    const preset = window.FF_CONFIG && FF_CONFIG.scriptUrl;
+    c.append(el('p', 'note', preset ? 'Sign in with the Google account the family uses for the sheet.' : 'Paste the sheet’s web-app link (from the set-up guide), then sign in with your Google account.'));
+    const url = Object.assign(el('input', 'inp'), { placeholder: 'https://script.google.com/macros/s/…/exec', value: FF.cfg.url }); if (preset) url.hidden = true;
+    const box = el('div', 'gbox'); const res = el('div', 'note');
+    const go = wide(el('button', 'btn', 'Continue')); if (preset) go.hidden = true;
+    const prepare = async () => {
+      const u = url.value.trim(); if (!/^https:\/\/script\.google\.com\//.test(u)) { res.textContent = 'That doesn’t look like the sheet’s web-app link.'; return; }
+      FF.cfg.url = u; FF.cfg.demo = false; FF.saveCfg(); res.textContent = 'Checking…';
+      try {
+        const j = await FF.api('config'); res.textContent = 'Sheet: “' + j.sheet + '”';
+        if (j.clientId) { go.hidden = true; await FF.googleButton(box, j.clientId); }
+        else { res.textContent = 'Google sign-in isn’t switched on in the sheet script yet (GOOGLE_CLIENT_ID). The owner can still connect with the app key below.'; keyWrap.hidden = false; }
+      } catch (e) { res.textContent = '✗ ' + e.message; }
+    };
+    go.onclick = prepare;
+    // owner's fallback: the app key from the script's set-up log
+    const keyWrap = el('div'); keyWrap.hidden = !FF.cfg.key;
+    const key = Object.assign(el('input', 'inp'), { placeholder: 'App key (owner only)', value: FF.cfg.key }); key.style.marginTop = '8px';
+    const kb = wide(el('button', 'btn sec', 'Connect with the app key'));
+    kb.onclick = async () => { FF.cfg.url = url.value.trim(); FF.cfg.key = key.value.trim(); FF.cfg.session = ''; FF.saveCfg(); res.textContent = 'Checking…'; try { const j = await FF.api('ping'); FF.cfg.owner = !!j.owner; FF.cfg.email = j.email || ''; FF.saveCfg(); res.textContent = '✓ Connected to “' + j.sheet + '”.'; FF.D = null; await FF.refresh(); await FF.syncOutbox(); FF.openSettings(); } catch (e) { res.textContent = '✗ ' + e.message; } };
+    keyWrap.append(key, kb);
+    const alt = el('button', 'link', 'Use the app key instead'); alt.onclick = () => { keyWrap.hidden = false; alt.hidden = true; };
+    c.append(url, go, box, res, keyWrap, alt);
+    if (FF.cfg.key) { c.insertBefore(el('p', 'banner info', 'Connected with the app key. Sign in with Google to give this phone its own sign-in.'), url); }
+    if (FF.cfg.url) setTimeout(prepare, 0);
+    return c;
+  };
+
+  const shareLink = async () => {
+    const u = location.origin + location.pathname + '#connect=' + btoa(JSON.stringify({ u: FF.cfg.url }));
+    const text = 'Family finances: open this on your phone and sign in with your Google account: ' + u;
+    try { if (navigator.share) await navigator.share({ title: 'Family finances', text }); else { await navigator.clipboard.writeText(u); FF.toast('Link copied – send it to the other phone', 4000); } } catch (e) { if (e && e.name !== 'AbortError') prompt('Copy this link to the other phone:', u); }
+  };
+
+  /* ---------------- owner: family members and devices ---------------- */
+  const familyCard = () => {
+    const c = el('div', 'card'); c.append(el('h3', '', 'Family members'), el('p', 'note', 'Only these Google accounts (and the owner) can sign in. Removing someone signs out all their phones.'));
+    const list = el('div', 'plist'); c.append(list);
+    const draw = (owner, members) => {
+      list.replaceChildren();
+      const row = (email, label, removable) => { const r = el('div', 'prow'); const t = el('div'); t.append(el('div', 'wn', email), el('div', 'note', label)); r.append(t); if (removable) { const x = el('button', 'btn sec small', 'Remove'); let armed = false; x.onclick = async () => { if (!armed) { armed = true; x.textContent = 'Tap to confirm'; setTimeout(() => { armed = false; x.textContent = 'Remove'; }, 3000); return; } x.disabled = true; try { const j = await FF.api('removeMember', { email }); draw(owner, j.members); FF.toast(email + ' removed'); } catch (e) { FF.toast(e.message, 5000); x.disabled = false; } }; r.append(x); } list.append(r); };
+      row(owner, 'Owner', false); members.filter((m) => m !== owner).forEach((m) => row(m, 'Family member', true));
+    };
+    FF.api('members').then((j) => draw(j.owner, j.members)).catch((e) => list.append(el('div', 'note', '✗ ' + e.message)));
+    const add = Object.assign(el('input', 'inp'), { type: 'email', placeholder: 'Add a Google account, e.g. name@gmail.com' }); add.style.marginTop = '8px';
+    const ab = wide(el('button', 'btn sec', 'Add to the family'));
+    ab.onclick = async () => { try { const j = await FF.api('addMember', { email: add.value }); add.value = ''; FF.api('members').then((k) => draw(k.owner, j.members)); FF.toast('Added – they can sign in now'); } catch (e) { FF.toast(e.message, 5000); } };
+    c.append(add, ab); return c;
+  };
+
+  const devicesCard = () => {
+    const c = el('div', 'card'); c.append(el('h3', '', 'Signed-in phones'), el('p', 'note', 'Every phone or computer signed in to the family sheet. Sign out any you no longer use or have lost.'));
+    const list = el('div', 'plist'); c.append(list);
+    const draw = (devs) => {
+      list.replaceChildren(); if (!devs.length) list.append(el('div', 'note', 'No phones signed in with Google yet.'));
+      devs.forEach((d) => { const r = el('div', 'prow'); const t = el('div'); t.append(el('div', 'wn', (d.device || 'Phone') + (d.thisDevice ? ' (this one)' : '')), el('div', 'note', d.email + ' · active ' + ago(d.lastSeen))); r.append(t);
+        if (!d.thisDevice) { const x = el('button', 'btn sec small', 'Sign out'); x.onclick = async () => { x.disabled = true; try { await FF.api('signOutDevice', { id: d.id }); r.remove(); FF.toast('Signed out'); } catch (e) { FF.toast(e.message, 5000); x.disabled = false; } }; r.append(x); }
+        list.append(r); });
+    };
+    FF.api('devices').then((j) => draw(j.devices)).catch((e) => list.append(el('div', 'note', '✗ ' + e.message)));
+    return c;
+  };
+
+  /* ---------------- complete backups and restore ---------------- */
+  const backupCard = () => {
+    const c = el('div', 'card'); c.append(el('h3', '', 'Backups in Google Drive'));
+    c.append(el('p', 'note', 'Every entry is saved into the family’s Google Sheet the moment it’s made. On top of that, about a minute after any change – from the app, the Claude chat or the sheet itself – a complete copy of the whole spreadsheet (every tab, formula and format) is saved to the Drive folder “Family finances backups”, plus one every night. Each change made in the app is also written to the app journal straight away.'));
+    const folder = FF.LS.get('driveFolder', ''); if (folder) c.append(linkBtn('Open the backup folder in Drive', folder));
+    const snap = wide(el('button', 'btn', 'Back up now')); c.append(snap);
+    snap.onclick = async () => { snap.disabled = true; snap.textContent = 'Saving a complete copy…'; try { const j = await FF.api('snapshot'); if (j.folder) FF.LS.set('driveFolder', j.folder); FF.toast('✓ Complete copy saved to Drive', 4000); if (FF.cfg.owner || FF.cfg.demo) drawList(); } catch (e) { FF.toast(e.message, 5000); } snap.disabled = false; snap.textContent = 'Back up now'; };
+    if (!(FF.cfg.owner || FF.cfg.demo)) return c;
+    c.append(el('h3', 'sub', 'Restore'), el('p', 'note', 'Puts Log, Income, Borrow & Lend, Categories, Lists and Accounts back exactly as they were in a copy. A copy of how things are now is saved first, so a restore can be undone.'));
+    const list = el('div', 'plist'); c.append(list);
+    const drawList = () => FF.api('backups').then((j) => {
+      list.replaceChildren(); if (j.folder) FF.LS.set('driveFolder', j.folder);
+      if (!j.backups.length) { list.append(el('div', 'note', 'No copies yet – the first one is made a minute after the next change.')); return; }
+      j.backups.slice(0, 12).forEach((k) => {
+        const r = el('div', 'prow'); const t = el('div'); t.append(el('div', 'wn', new Date(k.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })), el('div', 'note', k.why + ' · ' + ago(k.at))); r.append(t);
+        const x = el('button', 'btn sec small', 'Restore'); let armed = false;
+        x.onclick = async () => {
+          if (!armed) { armed = true; x.textContent = 'Tap again'; setTimeout(() => { armed = false; x.textContent = 'Restore'; }, 4000); return; }
+          if (!confirm('Replace the sheet’s data with the copy from ' + new Date(k.at).toLocaleString('en-IN') + '? A copy of the current state is saved first.')) { armed = false; x.textContent = 'Restore'; return; }
+          x.disabled = true; x.textContent = 'Restoring…';
+          try { const j2 = await FF.api('restore', { id: k.id }); FF.toast('✓ Restored. Copy of the previous state: ' + j2.safetyCopy, 6000); FF.D = null; await FF.refresh(true); drawList(); } catch (e) { FF.toast(e.message, 6000); x.disabled = false; x.textContent = 'Restore'; }
+        };
+        r.append(x); list.append(r);
+      });
+    }).catch((e) => list.append(el('div', 'note', '✗ ' + e.message)));
+    drawList(); return c;
+  };
+
   /* ---------------- settings ---------------- */
   FF.openSettings = () => FF.openSheet('Settings & backup', (b) => {
-    const c1 = el('div', 'card'); c1.append(el('h3', '', 'Your Google Sheet'), el('p', 'note', 'Paste the web-app link and key from the Apps Script set-up (see the guide). They stay on this phone only.'));
-    const url = Object.assign(el('input', 'inp'), { placeholder: 'https://script.google.com/macros/s/…/exec', value: FF.cfg.url }); const key = Object.assign(el('input', 'inp'), { placeholder: 'App key', value: FF.cfg.key }); key.style.marginTop = '8px';
-    const test = el('button', 'btn'); test.textContent = 'Connect'; test.style.cssText = 'margin-top:10px;width:100%'; const res = el('div', 'note');
-    test.onclick = async () => { FF.cfg.url = url.value.trim(); FF.cfg.key = key.value.trim(); FF.cfg.demo = false; FF.saveCfg(); res.textContent = 'Checking…'; try { const j = await FF.api('ping'); res.textContent = '✓ Connected to “' + j.sheet + '”. Backups go to ' + j.backupTo + '.'; FF.LS.set('backupTo', j.backupTo); FF.D = null; await FF.refresh(); await FF.syncOutbox(); } catch (e) { res.textContent = '✗ ' + e.message; } };
-    c1.append(url, key, test, res);
-    if (FF.cfg.url && FF.cfg.key && !FF.cfg.demo) {
-      const link = el('button', 'btn sec'); link.textContent = '📲 Link another phone'; link.style.cssText = 'margin-top:8px;width:100%';
-      link.onclick = async () => {
-        const u = location.origin + location.pathname + '#connect=' + btoa(JSON.stringify({ u: FF.cfg.url, k: FF.cfg.key }));
-        const text = 'Open this on the other phone to connect it to our Family finances sheet: ' + u;
-        try { if (navigator.share) await navigator.share({ title: 'Family finances', text }); else { await navigator.clipboard.writeText(u); FF.toast('Link copied – send it to the other phone', 4000); } } catch (e) { if (e && e.name !== 'AbortError') prompt('Copy this link to the other phone:', u); }
-      };
-      c1.append(link, el('p', 'note', 'The link carries the app key, so send it only to family. Anyone with it can read and change the sheet through the app. Running resetKey in Apps Script cancels every link.'));
-    }
-    b.append(c1);
+    b.append(accountCard());
+    if (FF.cfg.owner || FF.cfg.demo) b.append(familyCard(), devicesCard());
 
     const c2 = el('div', 'card'); c2.append(el('h3', '', 'You and your voice'));
     const g = el('div', 'fgrid'); g.style.marginTop = '10px';
@@ -124,15 +270,9 @@
     const emb = el('button', 'btn sec'); emb.textContent = 'Change backup address'; emb.style.cssText = 'margin-top:8px;width:100%';
     emb.onclick = async () => { try { const j = await FF.api('setBackupTo', { email: em.value }); FF.LS.set('backupTo', j.backupTo); FF.toast('Backups will go to ' + j.backupTo); } catch (e) { FF.toast(e.message, 5000); } };
     const csv = el('button', 'btn sec'); csv.textContent = 'Download everything as CSV'; csv.style.cssText = 'margin-top:8px;width:100%'; csv.onclick = () => FF.D && FF.downloadCSV(FF.D.income.concat(FF.D.log).sort(FF.byNewest));
-    c3.append(now, em, emb, csv); b.append(c3);
+    c3.append(now, em, emb, csv); if (FF.connected()) b.append(c3);
 
-    const cd = el('div', 'card'); cd.append(el('h3', '', 'Google Drive backup'));
-    cd.append(el('p', 'note', 'Every entry goes straight into your Google Sheet, which lives in your Google Drive, the moment you save it. On top of that, every add, edit and delete made from the app is written straight away to a separate “app journal” spreadsheet (with the old values, so a mistake can be undone), and a dated .xlsx copy of the whole sheet is saved there every night (the last 60 are kept).'));
-    const folder = FF.LS.get('driveFolder', '');
-    if (folder) { const a = el('a', 'btn sec'); a.href = folder; a.target = '_blank'; a.rel = 'noopener'; a.textContent = 'Open the backup folder in Drive'; a.style.cssText = 'display:block;text-align:center;width:100%;text-decoration:none;margin-top:8px'; cd.append(a); }
-    const snap = el('button', 'btn'); snap.textContent = 'Save a copy to Drive now'; snap.style.cssText = 'margin-top:8px;width:100%';
-    snap.onclick = async () => { snap.disabled = true; snap.textContent = 'Saving…'; try { const j = await FF.api('snapshot'); if (j.folder) FF.LS.set('driveFolder', j.folder); FF.toast('Saved ' + j.file + ' to Drive', 4000); } catch (e) { FF.toast(e.message, 5000); } snap.disabled = false; snap.textContent = 'Save a copy to Drive now'; };
-    cd.append(snap); b.append(cd);
+    if (FF.connected()) b.append(backupCard());
 
     const c4 = el('div', 'card'); c4.append(el('h3', '', 'This phone'));
     c4.append(el('p', 'note', FF.outbox.length ? FF.outbox.length + ' entries are saved on the phone and not yet in the sheet.' : 'Nothing waiting to be sent.'));
@@ -166,12 +306,14 @@
     const old = Object.assign({}, FF.cfg);
     try {
       const { u, k } = JSON.parse(atob(decodeURIComponent(m[1])));
-      if (!/^https:\/\/script\.google\.com\//.test(u) || !k) throw new Error('bad link');
-      FF.cfg.url = u; FF.cfg.key = k; FF.cfg.demo = false;
-      const j = await FF.api('ping');
-      FF.saveCfg(); FF.D = null; FF.LS.set('backupTo', j.backupTo);
-      FF.toast('✓ Connected to “' + j.sheet + '”. Set your name in Settings.', 5000);
-    } catch (e) { Object.assign(FF.cfg, old); FF.toast('That connect link did not work. Paste the link and key in Settings instead.', 6000); }
+      if (!/^https:\/\/script\.google\.com\//.test(u)) throw new Error('bad link');
+      FF.cfg.url = u; FF.cfg.demo = false;
+      if (k) { FF.cfg.key = k; const j = await FF.api('ping'); FF.LS.set('backupTo', j.backupTo); }
+      else await FF.api('config');
+      FF.saveCfg(); FF.D = null;
+      if (k) FF.toast('✓ Connected. Sign in with Google in Settings to give this phone its own sign-in.', 6000);
+      else setTimeout(() => FF.openSettings(), 300);
+    } catch (e) { Object.assign(FF.cfg, old); FF.toast('That link did not work. Open Settings and paste the sheet’s web-app link instead.', 6000); }
   };
 
   window.addEventListener('hashchange', async () => { if (/^#connect=/.test(location.hash)) { await takeConnectLink(); FF.render(); FF.refresh(true); } });

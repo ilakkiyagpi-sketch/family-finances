@@ -24,6 +24,7 @@ object Store {
         if (!q.contains("at")) return null
         return Summary(q.getString("month", "") ?: "", q.getLong("income", 0), q.getLong("expend", 0), q.getLong("saved", 0), q.getLong("left", 0), q.getLong("at", 0))
     }
+    fun clearSummary(c: Context) { p(c).edit().remove("at").apply() }
     fun setFailed(c: Context, failed: Boolean) { p(c).edit().putBoolean("failed", failed).apply() }
     fun failed(c: Context) = p(c).getBoolean("failed", false)
 }

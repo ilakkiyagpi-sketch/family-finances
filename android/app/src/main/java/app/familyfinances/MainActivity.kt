@@ -13,6 +13,15 @@ import android.webkit.WebResourceRequest
 import android.webkit.WebView
 import android.webkit.WebViewClient
 import android.widget.Toast
+import androidx.credentials.CredentialManager
+import androidx.credentials.CustomCredential
+import androidx.credentials.GetCredentialRequest
+import androidx.credentials.exceptions.GetCredentialCancellationException
+import com.google.android.libraries.identity.googleid.GetSignInWithGoogleOption
+import com.google.android.libraries.identity.googleid.GoogleIdTokenCredential
+import kotlinx.coroutines.MainScope
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
 import org.json.JSONObject
 
 /**
@@ -31,6 +40,7 @@ class MainActivity : Activity() {
     private lateinit var web: WebView
     private var pageReady = false
     private var pendingAdd = false
+    private val scope = MainScope()
 
     @SuppressLint("SetJavaScriptEnabled")
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -85,6 +95,29 @@ class MainActivity : Activity() {
 
     override fun onResume() { super.onResume(); web.onResume() }
     override fun onPause() { web.onPause(); super.onPause() }
+    override fun onDestroy() { scope.cancel(); super.onDestroy() }
+
+    /* ---------------- Sign in with Google: the phone's own account picker ---------------- */
+    private fun googleSignIn(clientId: String) {
+        scope.launch {
+            try {
+                val option = GetSignInWithGoogleOption.Builder(clientId).build()
+                val request = GetCredentialRequest.Builder().addCredentialOption(option).build()
+                val result = CredentialManager.create(this@MainActivity).getCredential(this@MainActivity, request)
+                val c = result.credential
+                if (c is CustomCredential && c.type == GoogleIdTokenCredential.TYPE_GOOGLE_ID_TOKEN_CREDENTIAL) {
+                    val token = GoogleIdTokenCredential.createFrom(c.data).idToken
+                    web.evaluateJavascript("FF.nativeGoogle(" + JSONObject.quote(token) + ")", null)
+                } else {
+                    web.evaluateJavascript("FF.nativeGoogle('', 'unexpected answer from Google')", null)
+                }
+            } catch (e: GetCredentialCancellationException) {
+                web.evaluateJavascript("FF.nativeGoogle('', 'cancelled')", null)
+            } catch (e: Exception) {
+                web.evaluateJavascript("FF.nativeGoogle(''," + JSONObject.quote(e.message ?: e.javaClass.simpleName) + ")", null)
+            }
+        }
+    }
 
     @Deprecated("Activity back handling")
     override fun onBackPressed() {
@@ -128,9 +161,12 @@ class MainActivity : Activity() {
     inner class Bridge {
         @JavascriptInterface fun listen(lang: String) { runOnUiThread { listen(lang) } }
 
-        /** The page shares its sheet link and key so the widget can read the month's totals on its own. */
-        @JavascriptInterface fun connection(url: String, key: String) {
-            Store.setConnection(this@MainActivity, url, key)
+        @JavascriptInterface fun googleSignIn(clientId: String) { runOnUiThread { googleSignIn(clientId) } }
+
+        /** The page shares the sheet link and this phone's sign-in ("s:…") so the widget can read the month's totals on its own. Empty = signed out. */
+        @JavascriptInterface fun connection(url: String, cred: String) {
+            Store.setConnection(this@MainActivity, url, cred)
+            if (url.isBlank()) Store.clearSummary(this@MainActivity)
             SummaryWork.now(this@MainActivity)
         }
 

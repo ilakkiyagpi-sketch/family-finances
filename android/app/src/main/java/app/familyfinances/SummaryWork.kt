@@ -41,10 +41,15 @@ class SummaryWork(ctx: Context, params: WorkerParameters) : CoroutineWorker(ctx,
     override suspend fun doWork(): Result = withContext(Dispatchers.IO) {
         val c = applicationContext
         if (!Store.connected(c)) { SummaryWidget.redrawAll(c); return@withContext Result.success() }
+        val cred = Store.key(c)
         try {
-            val body = JSONObject().put("action", "summary").put("key", Store.key(c)).put("device", "home-screen widget").toString()
-            val j = JSONObject(post(Store.url(c), body))
-            if (!j.optBoolean("ok")) throw IllegalStateException(j.optString("error", "refused"))
+            val req = JSONObject().put("action", "summary").put("device", "home-screen widget")
+            if (cred.startsWith("s:")) req.put("session", cred.substring(2)) else req.put("key", cred)
+            val j = JSONObject(post(Store.url(c), req.toString()))
+            if (!j.optBoolean("ok")) {
+                if (j.optBoolean("signin")) { Store.setConnection(c, "", ""); Store.clearSummary(c); SummaryWidget.redrawAll(c); return@withContext Result.success() }
+                throw IllegalStateException(j.optString("error", "refused"))
+            }
             Store.save(c, Store.Summary(j.optString("month"), j.optLong("income"), j.optLong("expend"), j.optLong("saved"), j.optLong("left"), System.currentTimeMillis()))
             SummaryWidget.redrawAll(c)
             Result.success()

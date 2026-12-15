@@ -42,6 +42,10 @@ jobs:
             echo "signed=no" >> "$GITHUB_OUTPUT"
           fi
 
+      - name: Signing certificate fingerprint (for the Google sign-in Android client)
+        if: steps.sign.outputs.signed == 'yes'
+        run: keytool -list -v -keystore "$FF_KEYSTORE" -storetype pkcs12 -storepass "$FF_KEYSTORE_PASS" | grep -E "SHA1:|SHA256:"
+
       - name: Build
         env:
           FF_VERSION_CODE: ${{ github.run_number }}

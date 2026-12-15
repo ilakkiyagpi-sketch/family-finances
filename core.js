@@ -33,21 +33,27 @@ const toIso = (s) => { const p = txt(s).split('-'); const m = MON[p[1]]; return 
 const LS = { get: (k, d) => { try { const v = localStorage.getItem('ff.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem('ff.' + k, JSON.stringify(v)); } catch (e) { FF.toast('Phone storage is full'); } } };
 FF.LS = LS;
 const guessDevice = () => { const u = navigator.userAgent; return /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? (/Mobile/.test(u) ? 'Android phone' : 'Android tablet') : 'Computer'; };
-FF.cfg = Object.assign({ url: '', key: '', me: 'Naren', lang: 'en-IN', demo: false, device: '' }, LS.get('cfg', {}));
+FF.cfg = Object.assign({ url: '', key: '', session: '', email: '', name: '', picture: '', owner: false, me: 'Naren', lang: 'en-IN', demo: false, device: '' }, LS.get('cfg', {}));
+// The sheet's web-app link can be built into the app (config.js) so new phones only need to sign in.
+if (!FF.cfg.url && window.FF_CONFIG && FF_CONFIG.scriptUrl) FF.cfg.url = FF_CONFIG.scriptUrl;
 if (!FF.cfg.device) FF.cfg.device = guessDevice();
 FF.saveCfg = () => LS.set('cfg', FF.cfg);
 FF.outbox = LS.get('outbox', []);
 FF.saveOutbox = () => LS.set('outbox', FF.outbox);
 
 /* ---------------- talking to the sheet ---------------- */
-FF.connected = () => FF.cfg.demo || (FF.cfg.url && FF.cfg.key);
+FF.connected = () => FF.cfg.demo || !!(FF.cfg.url && (FF.cfg.session || FF.cfg.key));
+const OPEN_ACTIONS = ['config', 'login'];
 FF.api = async (action, payload) => {
   if (FF.cfg.demo) return FF.demoApi(action, payload || {});
-  if (!FF.cfg.url || !FF.cfg.key) throw new Error('Not connected to the sheet yet. Open Settings.');
+  if (!FF.cfg.url) throw new Error('Not connected to the sheet yet. Open Settings.');
+  if (!OPEN_ACTIONS.includes(action) && !FF.cfg.session && !FF.cfg.key) throw new Error('Please sign in with Google in Settings.');
   if (['add', 'update', 'delete'].includes(action)) FF._selfWrite = true;
-  const res = await fetch(FF.cfg.url, { method: 'POST', body: JSON.stringify(Object.assign({ action, key: FF.cfg.key, device: FF.cfg.me + ' · ' + FF.cfg.device }, payload || {})), redirect: 'follow' });
+  const cred = FF.cfg.session ? { session: FF.cfg.session } : { key: FF.cfg.key };
+  const res = await fetch(FF.cfg.url, { method: 'POST', body: JSON.stringify(Object.assign({ action, device: FF.cfg.me + ' · ' + FF.cfg.device }, cred, payload || {})), redirect: 'follow' });
   if (!res.ok) throw new Error('The sheet answered ' + res.status);
   const j = await res.json();
+  if (!j.ok && j.signin && FF.cfg.session) { FF.cfg.session = ''; FF.cfg.owner = false; FF.saveCfg(); if (FF.signedOut) FF.signedOut(j.error); }
   if (!j.ok) throw new Error(j.error || 'The sheet refused');
   return j;
 };
@@ -240,7 +246,15 @@ FF.demoApi = async (action, p) => {
   const bump = () => LS.set('demoV', (LS.get('demoV', 0) || 0) + 1);
   if (action === 'version') return { ok: true, v: String(LS.get('demoV', 0)) };
   if (action === 'data' || action === 'ping') return Object.assign({ ok: true, fetchedAt: new Date().toISOString(), backupTo: 'you@gmail.com (demo)', v: String(LS.get('demoV', 0)) }, g);
-  if (action === 'snapshot') return { ok: true, file: 'Family Expense Tracker (demo – nothing saved).xlsx', url: '', folder: '' };
+  if (action === 'snapshot') return { ok: true, file: 'Family finances backup (demo – nothing saved)', url: '', folder: '' };
+  if (action === 'config') return { ok: true, sheet: 'Demo sheet', clientId: '' };
+  if (action === 'members') return { ok: true, owner: 'you@gmail.com', members: LS.get('demoMembers', ['family.member@gmail.com']) };
+  if (action === 'addMember') { const m = LS.get('demoMembers', ['family.member@gmail.com']); if (!m.includes(p.email)) m.push(String(p.email).toLowerCase()); LS.set('demoMembers', m); return { ok: true, members: m }; }
+  if (action === 'removeMember') { const m = LS.get('demoMembers', ['family.member@gmail.com']).filter((x) => x !== p.email); LS.set('demoMembers', m); return { ok: true, members: m }; }
+  if (action === 'devices') return { ok: true, devices: [{ id: 'a1', email: 'you@gmail.com', name: 'You', device: FF.cfg.device, since: Date.now() - 864e5 * 3, lastSeen: Date.now(), thisDevice: true }, { id: 'b2', email: 'family.member@gmail.com', name: 'Family member', device: 'Android phone', since: Date.now() - 864e5 * 9, lastSeen: Date.now() - 36e5 * 5, thisDevice: false }] };
+  if (action === 'signOutDevice' || action === 'logout') return { ok: true };
+  if (action === 'backups') { const t = Date.now(); return { ok: true, folder: '', backups: [[4, 'after changes'], [62, 'after changes'], [600, 'nightly'], [1500, 'saved by you@gmail.com'], [2040, 'nightly']].map(([min, why], i) => ({ id: 'demo' + i, name: new Date(t - min * 6e4).toLocaleString('en-IN'), why, at: t - min * 6e4, url: '' })) }; }
+  if (action === 'restore') return { ok: true, restored: ['Log', 'Income', 'Borrow & Lend'], safetyCopy: 'just now (demo – nothing changed)' };
   if (['add', 'update', 'delete'].includes(action)) bump();
   if (action === 'add') { const seen = LS.get('demoIds', []); const keep = p.rows.filter((_, i) => !(p.ids && seen.includes(p.ids[i]))); LS.set('demoIds', seen.concat(p.ids || []).slice(-500)); p.rows = keep; const t = g[tabKey[p.tab]]; const start = t.length + 1; p.rows.forEach((r) => t.push(r.map((v, i) => (typeof v === 'number' ? (p.tab === 'Borrow & Lend' ? v.toLocaleString('en-IN', { minimumFractionDigits: 2 }) : '₹' + v.toLocaleString('en-IN') + '.') : v)))); LS.set('demo', g); return { ok: true, rows: p.rows.map((_, i) => start + i) }; }
   if (action === 'update') { const t = g[tabKey[p.tab]]; t[p.row - 1] = p.values.map((v) => (typeof v === 'number' ? '₹' + v.toLocaleString('en-IN') + '.' : v)); LS.set('demo', g); return { ok: true }; }

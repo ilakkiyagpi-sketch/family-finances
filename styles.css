@@ -207,3 +207,19 @@ select.sel.inline{width:auto;font-size:13px;padding:6px 26px 6px 10px}
   .tile{padding:10px 12px}
   .tile .v{font-size:20px}
 }
+
+/* account, family, devices, backups */
+.who{display:flex;align-items:center;gap:12px;margin:10px 0 4px}
+.avatar{width:44px;height:44px;border-radius:50%;background:var(--accent);color:#fff;display:grid;place-items:center;font-weight:700;font-size:18px;overflow:hidden;flex:none}
+.avatar img{width:100%;height:100%;object-fit:cover}
+.wn{font-weight:600;font-size:15px;overflow-wrap:anywhere}
+.plist{display:flex;flex-direction:column;margin-top:6px}
+.prow{display:flex;align-items:center;justify-content:space-between;gap:10px;padding:9px 0;border-top:1px solid var(--hair)}
+.prow:first-child{border-top:0}
+.prow>div{min-width:0}
+.prow .note{margin:1px 0 0}
+.btn.small{padding:7px 12px;font-size:13px;min-height:34px;flex:none}
+.gbox{display:flex;justify-content:center;margin-top:10px;min-height:44px}
+.gbox:empty{display:none}
+.btn.gbtn{background:#1a73e8;color:#fff}
+.card h3.sub{margin-top:16px;font-size:15px}
