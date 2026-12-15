@@ -239,7 +239,7 @@
     let armed = false; del.onclick = async () => {
       if (!armed) { armed = true; del.textContent = 'Tap again to delete'; setTimeout(() => { armed = false; del.textContent = 'Delete'; }, 3000); return; }
       del.disabled = true;
-      try { if (r.pending) { FF.outbox = FF.outbox.filter((o) => o.id !== r.pending); FF.saveOutbox(); } else await FF.api('delete', { tab: r.src === 'income' ? 'Income' : 'Log', row: r.row, expect: r.raw.slice(0, 8) }); FF.toast('Deleted'); FF.closeSheet(); await FF.refresh(true); } catch (e) { FF.toast(e.message, 5000); del.disabled = false; }
+      try { if (r.pending) { FF.outbox = FF.outbox.filter((o) => o.id !== r.pending); FF.saveOutbox(); } else await FF.api('delete', { tab: r.src === 'income' ? 'Income' : 'Log', row: r.row, expect: r.raw.slice(0, 8) }); FF.toast('Deleted'); FF.closeSheet(); await FF.refresh(true); } catch (e) { if (FF.staleRow(e)) return; FF.toast(e.message, 5000); del.disabled = false; }
     };
     btns.append(ed, del); b.append(btns);
   }, true);

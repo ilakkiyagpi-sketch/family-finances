@@ -32,7 +32,9 @@ const toIso = (s) => { const p = txt(s).split('-'); const m = MON[p[1]]; return 
 /* ---------------- local storage ---------------- */
 const LS = { get: (k, d) => { try { const v = localStorage.getItem('ff.' + k); return v == null ? d : JSON.parse(v); } catch (e) { return d; } }, set: (k, v) => { try { localStorage.setItem('ff.' + k, JSON.stringify(v)); } catch (e) { FF.toast('Phone storage is full'); } } };
 FF.LS = LS;
-FF.cfg = Object.assign({ url: '', key: '', me: 'Naren', lang: 'en-IN', demo: false }, LS.get('cfg', {}));
+const guessDevice = () => { const u = navigator.userAgent; return /iPhone/.test(u) ? 'iPhone' : /iPad/.test(u) ? 'iPad' : /Android/.test(u) ? (/Mobile/.test(u) ? 'Android phone' : 'Android tablet') : 'Computer'; };
+FF.cfg = Object.assign({ url: '', key: '', me: 'Naren', lang: 'en-IN', demo: false, device: '' }, LS.get('cfg', {}));
+if (!FF.cfg.device) FF.cfg.device = guessDevice();
 FF.saveCfg = () => LS.set('cfg', FF.cfg);
 FF.outbox = LS.get('outbox', []);
 FF.saveOutbox = () => LS.set('outbox', FF.outbox);
@@ -42,7 +44,8 @@ FF.connected = () => FF.cfg.demo || (FF.cfg.url && FF.cfg.key);
 FF.api = async (action, payload) => {
   if (FF.cfg.demo) return FF.demoApi(action, payload || {});
   if (!FF.cfg.url || !FF.cfg.key) throw new Error('Not connected to the sheet yet. Open Settings.');
-  const res = await fetch(FF.cfg.url, { method: 'POST', body: JSON.stringify(Object.assign({ action, key: FF.cfg.key }, payload || {})), redirect: 'follow' });
+  if (['add', 'update', 'delete'].includes(action)) FF._selfWrite = true;
+  const res = await fetch(FF.cfg.url, { method: 'POST', body: JSON.stringify(Object.assign({ action, key: FF.cfg.key, device: FF.cfg.me + ' · ' + FF.cfg.device }, payload || {})), redirect: 'follow' });
   if (!res.ok) throw new Error('The sheet answered ' + res.status);
   const j = await res.json();
   if (!j.ok) throw new Error(j.error || 'The sheet refused');
@@ -234,8 +237,12 @@ FF.demoApi = async (action, p) => {
   let g = LS.get('demo', null); if (!g) { g = FF.demoGrids(); LS.set('demo', g); }
   const tabKey = { Log: 'log', Income: 'income', 'Borrow & Lend': 'bl' };
   await new Promise((r) => setTimeout(r, 250));
-  if (action === 'data' || action === 'ping') return Object.assign({ ok: true, fetchedAt: new Date().toISOString(), backupTo: 'you@gmail.com (demo)' }, g);
-  if (action === 'add') { const t = g[tabKey[p.tab]]; const start = t.length + 1; p.rows.forEach((r) => t.push(r.map((v, i) => (typeof v === 'number' ? (p.tab === 'Borrow & Lend' ? v.toLocaleString('en-IN', { minimumFractionDigits: 2 }) : '₹' + v.toLocaleString('en-IN') + '.') : v)))); LS.set('demo', g); return { ok: true, rows: p.rows.map((_, i) => start + i) }; }
+  const bump = () => LS.set('demoV', (LS.get('demoV', 0) || 0) + 1);
+  if (action === 'version') return { ok: true, v: String(LS.get('demoV', 0)) };
+  if (action === 'data' || action === 'ping') return Object.assign({ ok: true, fetchedAt: new Date().toISOString(), backupTo: 'you@gmail.com (demo)', v: String(LS.get('demoV', 0)) }, g);
+  if (action === 'snapshot') return { ok: true, file: 'Family Expense Tracker (demo – nothing saved).xlsx', url: '', folder: '' };
+  if (['add', 'update', 'delete'].includes(action)) bump();
+  if (action === 'add') { const seen = LS.get('demoIds', []); const keep = p.rows.filter((_, i) => !(p.ids && seen.includes(p.ids[i]))); LS.set('demoIds', seen.concat(p.ids || []).slice(-500)); p.rows = keep; const t = g[tabKey[p.tab]]; const start = t.length + 1; p.rows.forEach((r) => t.push(r.map((v, i) => (typeof v === 'number' ? (p.tab === 'Borrow & Lend' ? v.toLocaleString('en-IN', { minimumFractionDigits: 2 }) : '₹' + v.toLocaleString('en-IN') + '.') : v)))); LS.set('demo', g); return { ok: true, rows: p.rows.map((_, i) => start + i) }; }
   if (action === 'update') { const t = g[tabKey[p.tab]]; t[p.row - 1] = p.values.map((v) => (typeof v === 'number' ? '₹' + v.toLocaleString('en-IN') + '.' : v)); LS.set('demo', g); return { ok: true }; }
   if (action === 'delete') { const t = g[tabKey[p.tab]]; t.splice(p.row - 1, 1); LS.set('demo', g); return { ok: true }; }
   if (action === 'backup') return { ok: true, sentTo: 'you@gmail.com (demo – nothing sent)' };

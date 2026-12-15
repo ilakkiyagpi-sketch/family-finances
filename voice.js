@@ -283,7 +283,7 @@
         if (r.pending) { const o = FF.outbox.find((x) => x.id === r.pending); if (o) o.values = row.values; FF.saveOutbox(); }
         else await FF.api('update', { tab: row.tab, row: r.row, expect: r.raw.slice(0, 8), values: row.values });
         FF.toast('Updated ✓'); FF.closeSheet(); await FF.refresh(true);
-      } catch (e) { FF.toast(e.message, 5000); save.disabled = false; }
+      } catch (e) { if (FF.staleRow(e)) return; FF.toast(e.message, 5000); save.disabled = false; }
     };
   }, true);
 
@@ -304,7 +304,7 @@
       const tabs = FF.uniq(FF.outbox.map((o) => o.tab));
       for (const tab of tabs) {
         const batch = FF.outbox.filter((o) => o.tab === tab);
-        await FF.api('add', { tab, rows: batch.map((o) => o.values) });
+        await FF.api('add', { tab, rows: batch.map((o) => o.values), ids: batch.map((o) => o.id) });
         FF.outbox = FF.outbox.filter((o) => !batch.includes(o)); FF.saveOutbox(); sent += batch.length;
       }
     } catch (e) { FF.toast('Could not reach the sheet: ' + e.message + '. Saved on the phone for now.', 5000); }
