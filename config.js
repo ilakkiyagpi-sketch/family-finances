@@ -1,6 +1,1 @@
-/* Optional: the sheet's web-app link (ends in /exec). When it is filled in, a new phone
-   only has to "Sign in with Google" – nobody types or shares the link.
-   The link alone gives no access: the sheet only answers family members who signed in. */
-window.FF_CONFIG = {
-  scriptUrl: ''
-};
+window.FF_CONFIG = { scriptUrl: 'https://script.google.com/macros/s/AKfycby4iJy6BrWe86NTbdXJ68RPdSkXVvj7jNtq1EM4aQXdQTyoMUIogIJ76VpJg7qAoDMdfA/exec' };
