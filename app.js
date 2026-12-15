@@ -31,7 +31,8 @@
     const s = document.getElementById('syncLine'); const at = FF.LS.get('fetchedAt', null);
     const live = FF.connected() && navigator.onLine && FF._liveOk;
     s.classList.toggle('live', !!live);
-    s.textContent = (FF.cfg.demo ? 'Demo data · ' : '') + (!FF.connected() ? 'Not connected · open Settings' : (live ? 'Live · ' : '') + (at ? 'synced ' + new Date(at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : 'not synced yet') + (FF.outbox.length ? ' · ' + FF.outbox.length + ' waiting' : '') + (navigator.onLine ? '' : ' · offline'));
+    s.onclick = () => { if (FF.cfg.demo || !FF.connected()) FF.openSettings(); }; s.style.cursor = FF.cfg.demo || !FF.connected() ? 'pointer' : '';
+    s.textContent = (FF.cfg.demo ? 'DEMO data · tap to sign in · ' : '') + (!FF.connected() ? 'Not signed in · tap to sign in' : (live ? 'Live · ' : '') + (at ? 'synced ' + new Date(at).toLocaleTimeString('en-IN', { hour: '2-digit', minute: '2-digit' }) : 'not synced yet') + (FF.outbox.length ? ' · ' + FF.outbox.length + ' waiting' : '') + (navigator.onLine ? '' : ' · offline'));
   };
   FF.syncLine = syncLine;
   FF.refresh = async (quiet) => {
@@ -143,7 +144,12 @@
 
   const accountCard = () => {
     const c = el('div', 'card'); c.append(el('h3', '', 'Your account'));
-    if (FF.cfg.demo) { c.append(el('p', 'note', 'Demo mode: made-up figures, not your sheet. Leave demo mode at the bottom to sign in.')); return c; }
+    if (FF.cfg.demo) {
+      c.append(el('p', 'note', 'You are looking at DEMO data (made-up figures), not the family sheet.'));
+      const leave = wide(el('button', 'btn', 'Leave demo and sign in with Google'));
+      leave.onclick = () => { FF.cfg.demo = false; if (!FF.cfg.url && window.FF_CONFIG) FF.cfg.url = FF_CONFIG.scriptUrl || ''; FF.saveCfg(); FF.D = null; FF.LS.set('cache', null); FF.closeSheet(); FF.refresh(true); setTimeout(() => FF.openSettings(), 250); };
+      c.append(leave); return c;
+    }
     if (FF.cfg.session) {
       const who = el('div', 'who');
       const av = el('span', 'avatar'); if (FF.cfg.picture) { const i = el('img'); i.src = FF.cfg.picture; i.alt = ''; i.referrerPolicy = 'no-referrer'; av.append(i); } else av.textContent = (FF.cfg.name || FF.cfg.email || '?').trim()[0].toUpperCase();
