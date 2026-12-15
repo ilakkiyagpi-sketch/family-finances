@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Family finances</string>
+    <string name="widget_summary">Month at a glance</string>
+    <string name="widget_summary_desc">This month\'s income, spending and what\'s left in hand</string>
+    <string name="widget_add">Add entry</string>
+    <string name="widget_add_desc">One tap to add an expense or income by voice</string>
+    <string name="add">Add</string>
+    <string name="add_by_voice">Add by voice</string>
+    <string name="refresh">Refresh</string>
+    <string name="left_in_hand">Left in hand</string>
+    <string name="over_by">Spent more than came in</string>
+    <string name="income">Income</string>
+    <string name="spent">Spent</string>
+    <string name="saved">Saved</string>
+    <string name="this_month">This month</string>
+    <string name="loading">Loading this month…</string>
+    <string name="open_to_connect">Open the app to connect your sheet</string>
+    <string name="as_of">Couldn\'t refresh · figures from %1$s</string>
+    <string name="speak_prompt">Say the expense or income</string>
+    <string name="no_speech">Voice input isn\'t available on this phone. Use the keyboard\'s mic instead.</string>
+</resources>

@@ -1,0 +1,65 @@
+# Builds the Android app (android/) and, when the signing key is set up, publishes it as
+# the release "app-latest" so phones can download family-finances.apk.
+name: Android app
+
+on:
+  push:
+    branches: [main]
+    paths: ['android/**', '.github/workflows/android.yml']
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - uses: gradle/actions/setup-gradle@v4
+        with:
+          gradle-version: '8.9'
+
+      - name: Signing key
+        id: sign
+        env:
+          KS: ${{ secrets.FF_KEYSTORE_B64 }}
+          PASS: ${{ secrets.FF_KEYSTORE_PASS }}
+        run: |
+          if [ -n "$KS" ] && [ -n "$PASS" ]; then
+            echo "$KS" | base64 -d > "$RUNNER_TEMP/ff.p12"
+            echo "FF_KEYSTORE=$RUNNER_TEMP/ff.p12" >> "$GITHUB_ENV"
+            echo "FF_KEYSTORE_PASS=$PASS" >> "$GITHUB_ENV"
+            echo "signed=yes" >> "$GITHUB_OUTPUT"
+          else
+            echo "No signing key yet: building to check, not publishing."
+            echo "signed=no" >> "$GITHUB_OUTPUT"
+          fi
+
+      - name: Build
+        env:
+          FF_VERSION_CODE: ${{ github.run_number }}
+        run: gradle -p android assembleRelease --no-daemon --stacktrace
+
+      - name: Keep the APK with this run
+        uses: actions/upload-artifact@v4
+        with:
+          name: family-finances-apk
+          path: android/app/build/outputs/apk/release/*.apk
+
+      - name: Publish the release
+        if: steps.sign.outputs.signed == 'yes'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          cp android/app/build/outputs/apk/release/app-release.apk family-finances.apk
+          gh release delete app-latest --yes --cleanup-tag || true
+          gh release create app-latest family-finances.apk \
+            --title "Family finances for Android (build ${{ github.run_number }})" \
+            --notes "Install: open this page on the phone, tap family-finances.apk, allow installing from this source. Updates install over the old version."

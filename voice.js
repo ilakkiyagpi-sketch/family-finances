@@ -221,7 +221,16 @@
 
   /* ---------- speech recognition ---------- */
   const SR = window.SpeechRecognition || window.webkitSpeechRecognition;
+  // Inside the Android app the phone's own speech recogniser does the listening.
+  FF.nativeHeard = (text) => { const cb = FF._nativeCb; FF._nativeCb = null; if (cb) cb(text || ''); };
   FF.listen = (btn, ta, onDone) => {
+    if (window.AndroidApp && AndroidApp.listen) {
+      const before = ta.value ? ta.value.trim() + ', ' : '';
+      btn.classList.add('live');
+      FF._nativeCb = (text) => { btn.classList.remove('live'); if (!text.trim()) return; ta.value = before + text.trim(); onDone(); };
+      AndroidApp.listen(FF.cfg.lang || 'en-IN');
+      return;
+    }
     if (!SR) { ta.focus(); FF.toast('Voice typing is not built into this browser here. Tap the 🎤 on your keyboard instead.', 4500); return; }
     if (FF._rec) { FF._rec.stop(); return; }
     const rec = new SR(); FF._rec = rec; rec.lang = FF.cfg.lang || 'en-IN'; rec.interimResults = true; rec.continuous = false; rec.maxAlternatives = 1;

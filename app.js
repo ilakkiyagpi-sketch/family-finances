@@ -42,7 +42,9 @@
       const j = await FF.api('data');
       const raw = { log: j.log, income: j.income, bl: j.bl, categories: j.categories, lists: j.lists };
       FF.LS.set(FF.cfg.demo ? 'demoCache' : 'cache', raw); FF.LS.set('fetchedAt', j.fetchedAt || new Date().toISOString()); if (j.backupTo) FF.LS.set('backupTo', j.backupTo); if (j.driveFolder) FF.LS.set('driveFolder', j.driveFolder);
-      FF.ver = j.v; FF._liveOk = true;
+      const moved = FF.ver !== j.v; FF.ver = j.v; FF._liveOk = true;
+      // In the Android app: give the home-screen widget the connection once, then nudge it on every change.
+      if (window.AndroidApp && !FF.cfg.demo) { try { if (FF._toldNative !== FF.cfg.url + FF.cfg.key) { AndroidApp.connection(FF.cfg.url, FF.cfg.key); FF._toldNative = FF.cfg.url + FF.cfg.key; } else if (moved) AndroidApp.changed(); } catch (e) {} }
       FF.build(raw); FF.render(); if (!quiet) FF.toast('Up to date');
     } catch (e) { if (!quiet || !FF.D) FF.toast(e.message, 5000); }
     btn.classList.remove('spin'); syncLine();
@@ -138,7 +140,12 @@
     const demo = el('button', 'btn sec'); demo.textContent = FF.cfg.demo ? 'Leave demo mode' : 'Try with demo data'; demo.style.cssText = 'margin-top:8px;width:100%';
     demo.onclick = async () => { FF.cfg.demo = !FF.cfg.demo; FF.saveCfg(); FF.D = null; FF.closeSheet(); boot(); };
     c4.append(demo);
-    if (FF._installEvt) { const ins = el('button', 'btn'); ins.textContent = 'Install on this phone'; ins.style.cssText = 'margin-top:8px;width:100%'; ins.onclick = async () => { FF._installEvt.prompt(); FF._installEvt = null; }; c4.append(ins); }
+    if (!window.AndroidApp && /Android/.test(navigator.userAgent)) {
+      const apk = el('a', 'btn'); apk.href = 'https://github.com/ilakkiyagpi-sketch/family-finances/releases/download/app-latest/family-finances.apk'; apk.textContent = 'Get the Android app (with widgets)';
+      apk.style.cssText = 'display:block;text-align:center;width:100%;text-decoration:none;margin-top:8px'; c4.append(apk);
+    }
+    if (window.AndroidApp) c4.append(el('p', 'note', 'Android app ' + (AndroidApp.version ? AndroidApp.version() : '') + '. Long-press your Home screen → Widgets → Family finances to add “Month at a glance” and the “Add entry” key.'));
+    else if (FF._installEvt) { const ins = el('button', 'btn'); ins.textContent = 'Install on this phone'; ins.style.cssText = 'margin-top:8px;width:100%'; ins.onclick = async () => { FF._installEvt.prompt(); FF._installEvt = null; }; c4.append(ins); }
     else c4.append(el('p', 'note', 'To install: Android Chrome → ⋮ menu → “Add to Home screen / Install app”. iPhone Safari → Share → “Add to Home Screen”.'));
     b.append(c4);
   });
