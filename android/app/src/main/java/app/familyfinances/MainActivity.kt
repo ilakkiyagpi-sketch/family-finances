@@ -200,9 +200,9 @@ class MainActivity : Activity() {
 
     /* ---------------- what the page can call ---------------- */
     inner class Bridge {
-        @JavascriptInterface fun listen(lang: String) { runOnUiThread { listen(lang) } }
+        @JavascriptInterface fun listen(lang: String) { runOnUiThread { this@MainActivity.listen(lang) } }
 
-        @JavascriptInterface fun googleSignIn(clientId: String) { runOnUiThread { googleSignIn(clientId) } }
+        @JavascriptInterface fun googleSignIn(clientId: String) { runOnUiThread { this@MainActivity.googleSignIn(clientId) } }
 
         /** The page shares the sheet link and this phone's sign-in ("s:…") so the widget can read the month's totals on its own. Empty = signed out. */
         @JavascriptInterface fun connection(url: String, cred: String) {
