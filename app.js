@@ -42,7 +42,7 @@
     try {
       const j = await FF.api('data');
       const raw = { log: j.log, income: j.income, bl: j.bl, categories: j.categories, lists: j.lists };
-      FF.LS.set(FF.cfg.demo ? 'demoCache' : 'cache', raw); FF.LS.set('fetchedAt', j.fetchedAt || new Date().toISOString()); if (j.backupTo) FF.LS.set('backupTo', j.backupTo); if (j.driveFolder) FF.LS.set('driveFolder', j.driveFolder);
+      FF.LS.set(FF.cfg.demo ? 'demoCache' : 'cache', raw); FF.LS.set('fetchedAt', j.fetchedAt || new Date().toISOString()); if (j.backupTo) FF.LS.set('backupTo', j.backupTo); if (j.driveFolder) FF.LS.set('driveFolder', j.driveFolder); if (j.backupFile) FF.LS.set('backupFile', j.backupFile);
       const moved = FF.ver !== j.v; FF.ver = j.v; FF._liveOk = true;
       // In the Android app: give the home-screen widget the connection once, then nudge it on every change.
       if (window.AndroidApp && !FF.cfg.demo) { try { const cred = FF.cfg.session ? 's:' + FF.cfg.session : FF.cfg.key; if (FF._toldNative !== FF.cfg.url + cred) { AndroidApp.connection(FF.cfg.url, cred); FF._toldNative = FF.cfg.url + cred; } else if (moved) AndroidApp.changed(); } catch (e) {} }
@@ -224,27 +224,28 @@
     return c;
   };
 
-  /* ---------------- complete backups and restore ---------------- */
+  /* ---------------- the one backup file, and putting entries back ---------------- */
   const backupCard = () => {
-    const c = el('div', 'card'); c.append(el('h3', '', 'Backups in Google Drive'));
-    c.append(el('p', 'note', 'Every entry is saved into the family’s Google Sheet the moment it’s made. On top of that, about a minute after any change – from the app, the Claude chat or the sheet itself – a complete copy of the whole spreadsheet (every tab, formula and format) is saved to the Drive folder “Family finances backups”, plus one every night. Each change made in the app is also written to the app journal straight away.'));
-    const folder = FF.LS.get('driveFolder', ''); if (folder) c.append(linkBtn('Open the backup folder in Drive', folder));
-    const snap = wide(el('button', 'btn', 'Back up now')); c.append(snap);
-    snap.onclick = async () => { snap.disabled = true; snap.textContent = 'Saving a complete copy…'; try { const j = await FF.api('snapshot'); if (j.folder) FF.LS.set('driveFolder', j.folder); FF.toast('✓ Complete copy saved to Drive', 4000); if (FF.cfg.owner || FF.cfg.demo) drawList(); } catch (e) { FF.toast(e.message, 5000); } snap.disabled = false; snap.textContent = 'Back up now'; };
+    const c = el('div', 'card'); c.append(el('h3', '', 'Backup in Google Drive'));
+    c.append(el('p', 'note', 'One backup file, “Family finances – backup”, in the owner’s Google Drive. It holds a copy of every tab of the family sheet and is updated the moment anything is saved – from any phone, the sheet itself, or within 5 minutes from the Claude chat. Its History tab keeps every change, and deleted entries are never lost.'));
+    const slot = el('div'); c.append(slot); const showFile = (u) => { if (u && !slot.firstChild) slot.append(linkBtn('Open the backup file', u)); }; showFile(FF.LS.get('backupFile', ''));
+    const snap = wide(el('button', 'btn sec', 'Update the backup now')); c.append(snap);
+    snap.onclick = async () => { snap.disabled = true; snap.textContent = 'Updating…'; try { const j = await FF.api('snapshot'); if (j.url) { FF.LS.set('backupFile', j.url); showFile(j.url); } FF.toast('✓ Backup file is up to date', 4000); } catch (e) { FF.toast(e.message, 5000); } snap.disabled = false; snap.textContent = 'Update the backup now'; };
     if (!(FF.cfg.owner || FF.cfg.demo)) return c;
-    c.append(el('h3', 'sub', 'Restore'), el('p', 'note', 'Puts Log, Income, Borrow & Lend, Categories, Lists and Accounts back exactly as they were in a copy. A copy of how things are now is saved first, so a restore can be undone.'));
+    c.append(el('h3', 'sub', 'Deleted or changed by mistake?'), el('p', 'note', 'Recent deletions and edits from the backup’s History. “Put back” adds a deleted entry again, or undoes an edit.'));
     const list = el('div', 'plist'); c.append(list);
-    const drawList = () => FF.api('backups').then((j) => {
-      list.replaceChildren(); if (j.folder) FF.LS.set('driveFolder', j.folder);
-      if (!j.backups.length) { list.append(el('div', 'note', 'No copies yet – the first one is made a minute after the next change.')); return; }
-      j.backups.slice(0, 12).forEach((k) => {
-        const r = el('div', 'prow'); const t = el('div'); t.append(el('div', 'wn', new Date(k.at).toLocaleString('en-IN', { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' })), el('div', 'note', k.why + ' · ' + ago(k.at))); r.append(t);
-        const x = el('button', 'btn sec small', 'Restore'); let armed = false;
+    const short = (k) => { const v = k.values; return k.tab === 'Log' ? [v[0], v[4], '₹' + v[7], v[8]].filter(Boolean).join(' · ') : k.tab === 'Income' ? [v[0], v[2], '₹' + v[5]].join(' · ') : [v[0], v[1], v[4], '₹' + v[9]].filter(Boolean).join(' · '); };
+    const drawList = () => FF.api('history').then((j) => {
+      list.replaceChildren(); if (j.file) { FF.LS.set('backupFile', j.file); showFile(j.file); }
+      if (!j.items.length) { list.append(el('div', 'note', 'Nothing deleted or changed yet.')); return; }
+      j.items.slice(0, 15).forEach((k) => {
+        const r = el('div', 'prow'); const t = el('div'); t.append(el('div', 'wn', k.what + ' · ' + k.tab), el('div', 'note', short(k)), el('div', 'note', (k.by || '').split(' · ')[0] + ' · ' + k.when.slice(0, 16))); r.append(t);
+        if (k.putBack) { r.append(el('span', 'note', '✓ put back')); list.append(r); return; }
+        const x = el('button', 'btn sec small', 'Put back'); let armed = false;
         x.onclick = async () => {
-          if (!armed) { armed = true; x.textContent = 'Tap again'; setTimeout(() => { armed = false; x.textContent = 'Restore'; }, 4000); return; }
-          if (!confirm('Replace the sheet’s data with the copy from ' + new Date(k.at).toLocaleString('en-IN') + '? A copy of the current state is saved first.')) { armed = false; x.textContent = 'Restore'; return; }
-          x.disabled = true; x.textContent = 'Restoring…';
-          try { const j2 = await FF.api('restore', { id: k.id }); FF.toast('✓ Restored. Copy of the previous state: ' + j2.safetyCopy, 6000); FF.D = null; await FF.refresh(true); drawList(); } catch (e) { FF.toast(e.message, 6000); x.disabled = false; x.textContent = 'Restore'; }
+          if (!armed) { armed = true; x.textContent = 'Tap again'; setTimeout(() => { armed = false; x.textContent = 'Put back'; }, 4000); return; }
+          x.disabled = true; x.textContent = '…';
+          try { await FF.api('putBack', { line: k.line }); FF.toast(k.what === 'Deleted' ? '✓ Entry put back' : '✓ Edit undone', 4000); await FF.refresh(true); drawList(); } catch (e) { FF.toast(e.message, 6000); x.disabled = false; x.textContent = 'Put back'; }
         };
         r.append(x); list.append(r);
       });
@@ -264,12 +265,12 @@
     g.append(who, lang); c2.append(g, el('p', 'note', '“I am” fills Paid by / Earner when you don’t say a name. English (India) understands mixed Tamil-English like “kaikari 200” or “paal 60” best.'));
     const dev = Object.assign(el('input', 'inp'), { placeholder: 'Name of this device, e.g. Naren’s phone', value: FF.cfg.device }); dev.style.marginTop = '8px';
     dev.onchange = () => { FF.cfg.device = dev.value.trim() || FF.cfg.device; FF.saveCfg(); FF.toast('This device is “' + FF.cfg.device + '”'); };
-    c2.append(dev, el('p', 'note', 'Shown next to each change in the Drive journal, so you can see which phone made it.'));
+    c2.append(dev, el('p', 'note', 'Shown next to each change in the backup’s History, so you can see which phone made it.'));
     b.append(c2);
 
     const c3 = el('div', 'card'); c3.append(el('h3', '', 'E-mail backups'));
     const bt = FF.LS.get('backupTo', '');
-    c3.append(el('p', 'note', 'Every night at 10 PM (India time) the sheet e-mails a full .xlsx copy plus CSVs of Log, Income and Borrow & Lend' + (bt ? ' to ' + bt : '') + ', whenever something changed that day, and every Sunday regardless.'));
+    c3.append(el('p', 'note', 'Only when you ask: sends the whole workbook (.xlsx) plus CSVs of Log, Income and Borrow & Lend' + (bt ? ' to ' + bt : '') + '. Nothing is e-mailed automatically.'));
     const now = el('button', 'btn'); now.textContent = 'E-mail a backup now'; now.style.width = '100%';
     now.onclick = async () => { now.disabled = true; now.textContent = 'Sending…'; try { const j = await FF.api('backup'); FF.toast('Backup sent to ' + j.sentTo, 4000); } catch (e) { FF.toast(e.message, 5000); } now.disabled = false; now.textContent = 'E-mail a backup now'; };
     const em = Object.assign(el('input', 'inp'), { type: 'email', placeholder: 'Send backups to (comma-separate several)', value: bt }); em.style.marginTop = '10px';

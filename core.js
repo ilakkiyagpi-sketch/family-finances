@@ -251,16 +251,19 @@ FF.demoApi = async (action, p) => {
   const bump = () => LS.set('demoV', (LS.get('demoV', 0) || 0) + 1);
   if (action === 'version') return { ok: true, v: String(LS.get('demoV', 0)) };
   if (action === 'data' || action === 'ping') return Object.assign({ ok: true, fetchedAt: new Date().toISOString(), backupTo: 'you@gmail.com (demo)', v: String(LS.get('demoV', 0)) }, g);
-  if (action === 'snapshot') return { ok: true, file: 'Family finances backup (demo – nothing saved)', url: '', folder: '' };
   if (action === 'config') return { ok: true, sheet: 'Demo sheet', clientId: '' };
   if (action === 'members') return { ok: true, owner: 'you@gmail.com', members: LS.get('demoMembers', ['family.member@gmail.com']) };
   if (action === 'addMember') { const m = LS.get('demoMembers', ['family.member@gmail.com']); if (!m.includes(p.email)) m.push(String(p.email).toLowerCase()); LS.set('demoMembers', m); return { ok: true, members: m }; }
   if (action === 'removeMember') { const m = LS.get('demoMembers', ['family.member@gmail.com']).filter((x) => x !== p.email); LS.set('demoMembers', m); return { ok: true, members: m }; }
   if (action === 'devices') return { ok: true, devices: [{ id: 'a1', email: 'you@gmail.com', name: 'You', device: FF.cfg.device, since: Date.now() - 864e5 * 3, lastSeen: Date.now(), thisDevice: true }, { id: 'b2', email: 'family.member@gmail.com', name: 'Family member', device: 'Android phone', since: Date.now() - 864e5 * 9, lastSeen: Date.now() - 36e5 * 5, thisDevice: false }] };
   if (action === 'signOutDevice' || action === 'logout') return { ok: true };
-  if (action === 'backups') { const t = Date.now(); return { ok: true, folder: '', backups: [[4, 'after changes'], [62, 'after changes'], [600, 'nightly'], [1500, 'saved by you@gmail.com'], [2040, 'nightly']].map(([min, why], i) => ({ id: 'demo' + i, name: new Date(t - min * 6e4).toLocaleString('en-IN'), why, at: t - min * 6e4, url: '' })) }; }
   if (action === 'scan') return { ok: true, photo: 'https://drive.google.com/file/d/demo-bill/view', text: 'RELIANCE SMART\nTAX INVOICE\nGSTIN 33AAACR1234F1Z5\nBill No: RS/4471/2026\nDate: ' + FF.iso(new Date()).split('-').reverse().join('/') + '  Time 18:42\nTOOR DAL 1KG 1 x 165.00 165.00\nAMUL MILK 500ML 2 x 30.00 60.00\nONION 1.2KG 54.00\nSub Total 279.00\nCGST 2.5% 3.10\nSGST 2.5% 3.10\nRound off -0.20\nGrand Total Rs. 285.00\nPaid by UPI (PhonePe)\nYou saved Rs. 21.00\nThank you, visit again' };
-  if (action === 'restore') return { ok: true, restored: ['Log', 'Income', 'Borrow & Lend'], safetyCopy: 'just now (demo – nothing changed)' };
+  if (action === 'history') return { ok: true, file: 'https://docs.google.com/spreadsheets/d/demo-backup/edit', items: [
+    { line: 41, what: 'Deleted', tab: 'Log', row: 812, by: 'you@gmail.com · Android phone', when: '2026-12-14 19:02:11', values: ['14-Dec-2026', 'Spend', 'Groceries & Home Food', 'Vegetables & Greens', 'Tomato', '1', 'kg', '40', 'Uzhavar Sandhai'], putBack: '' },
+    { line: 37, what: 'Edited', tab: 'Income', row: 30, by: 'family.member@gmail.com · Android phone', when: '2026-12-12 09:15:40', values: ['30-Nov-2026', 'Ilakkiya', 'Salary', 'Employer', 'IOB', '85000'], putBack: '' },
+    { line: 22, what: 'Deleted', tab: 'Log', row: 790, by: 'you@gmail.com · Computer', when: '2026-12-10 21:40:03', values: ['10-Dec-2026', 'Spend', 'Fuel', 'Petrol', 'Petrol – bike', '', '', '500', 'Indian Oil'], putBack: '2026-12-11 08:00:00' }] };
+  if (action === 'putBack') return { ok: true };
+  if (action === 'snapshot') return { ok: true, url: 'https://docs.google.com/spreadsheets/d/demo-backup/edit' };
   if (['add', 'update', 'delete'].includes(action)) bump();
   if (action === 'add') { const seen = LS.get('demoIds', []); const keep = p.rows.filter((_, i) => !(p.ids && seen.includes(p.ids[i]))); LS.set('demoIds', seen.concat(p.ids || []).slice(-500)); p.rows = keep; const t = g[tabKey[p.tab]]; const start = t.length + 1; p.rows.forEach((r) => t.push(r.map((v, i) => (typeof v === 'number' ? (p.tab === 'Borrow & Lend' ? v.toLocaleString('en-IN', { minimumFractionDigits: 2 }) : '₹' + v.toLocaleString('en-IN') + '.') : v)))); LS.set('demo', g); return { ok: true, rows: p.rows.map((_, i) => start + i) }; }
   if (action === 'update') { const t = g[tabKey[p.tab]]; t[p.row - 1] = p.values.map((v) => (typeof v === 'number' ? '₹' + v.toLocaleString('en-IN') + '.' : v)); LS.set('demo', g); return { ok: true }; }
